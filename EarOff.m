@@ -14,24 +14,17 @@ static BOOL matches(AXUIElementRef element, NSString *text) {
     return NO;
 }
 
-// A sidebar row can have its label on a nested text element.
-static id findElement(AXUIElementRef root, NSString *role, NSString *label, int depth) {
+static id findElement(AXUIElementRef root, NSString *role, int depth, BOOL (^match)(AXUIElementRef)) {
     if (!root || depth <= 0) return nil;
-    BOOL target = !role || [value(root, kAXRoleAttribute) isEqual:role];
-    if (target && matches(root, label)) return (__bridge id)root;
-    // System Settings links each switch to a separate text label.
-    if (target && [role isEqual:@"AXCheckBox"]) {
-        id title = value(root, kAXTitleUIElementAttribute);
-        if (title && matches((__bridge AXUIElementRef)title, label)) return (__bridge id)root;
-    }
+    if ([value(root, kAXRoleAttribute) isEqual:role] && match(root)) return (__bridge id)root;
     for (id child in value(root, kAXChildrenAttribute)) {
-        id found = findElement((__bridge AXUIElementRef)child, target ? nil : role, label, depth-1);
-        if (found) return target ? (__bridge id)root : found;
+        id found = findElement((__bridge AXUIElementRef)child, role, depth - 1, match);
+        if (found) return found;
     }
     return nil;
 }
 
-static void disableDetection(NSRunningApplication *app, IOBluetoothDevice *device, NSString *name) {
+static void disableDetection(NSRunningApplication *app, IOBluetoothDevice *device, NSString *identifier) {
     AXUIElementRef settings = AXUIElementCreateApplication(app.processIdentifier);
     AXUIElementSetMessagingTimeout(settings, 1);
     NSString *stage = @"window";
@@ -43,19 +36,35 @@ static void disableDetection(NSRunningApplication *app, IOBluetoothDevice *devic
         id window = [value(settings, kAXWindowsAttribute) firstObject];
         AXUIElementRef win = (__bridge AXUIElementRef)window;
         if (!win) continue;
-        if (!findElement(win, @"AXTextField", name, 12)) {
+        // Bluetooth can report a generic name while Settings shows the saved name.
+        stage = @"sidebar";
+        __block NSString *name = nil;
+        id row = findElement(win, @"AXRow", 12, ^BOOL(AXUIElementRef item) {
+            id text = findElement(item, @"AXStaticText", 4, ^BOOL(AXUIElementRef label) {
+                return [value(label, kAXIdentifierAttribute) isEqual:identifier];
+            });
+            if (!text) return NO;
+            name = value((__bridge AXUIElementRef)text, kAXValueAttribute);
+            return name.length > 0;
+        });
+        if (!row) continue;
+        AXUIElementRef item = (__bridge AXUIElementRef)row;
+        stage = @"device page";
+        if (![value(item, kAXSelectedAttribute) isEqual:@1] ||
+            !findElement(win, @"AXTextField", 12, ^BOOL(AXUIElementRef field) {
+                return [value(field, kAXValueAttribute) isEqual:name];
+            })) {
             if (pressed || retry.timeIntervalSinceNow > 0) continue;
-            stage = @"sidebar";
-            id row = findElement(win, @"AXRow", name, 12);
-            if (!row) continue;
-            AXUIElementRef item = (__bridge AXUIElementRef)row;
             AXUIElementSetAttributeValue(item, kAXSelectedAttribute, kCFBooleanTrue);
             retry = [NSDate dateWithTimeIntervalSinceNow:3];
-            stage = @"device page";
             continue;
         }
         stage = pressed ? @"verify off" : @"switch";
-        id toggle = findElement(win, @"AXCheckBox", @"Automatic Ear Detection", 12);
+        id toggle = findElement(win, @"AXCheckBox", 12, ^BOOL(AXUIElementRef control) {
+            NSString *label = @"Automatic Ear Detection";
+            id title = value(control, kAXTitleUIElementAttribute);
+            return matches(control, label) || (title && matches((__bridge AXUIElementRef)title, label));
+        });
         if (!toggle) continue;
         AXUIElementRef control = (__bridge AXUIElementRef)toggle;
         id state = value(control, kAXValueAttribute);
@@ -88,8 +97,9 @@ static void disableDetection(NSRunningApplication *app, IOBluetoothDevice *devic
 }
 + (void)check:(IOBluetoothDevice *)device {
     if (!device.isConnected) return;
-    NSString *name = device.name;
-    if (![name localizedCaseInsensitiveContainsString:@"AirPods"]) return;
+    if (![device.name localizedCaseInsensitiveContainsString:@"AirPods"]) return;
+    NSString *identifier = [NSString stringWithFormat:@"com.apple.HeadphoneSettings*%@",
+                            device.addressString.uppercaseString];
     if (!AXIsProcessTrusted()) { NSLog(@"Accessibility access required"); return; }
     NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
     NSURL *url = [workspace URLForApplicationWithBundleIdentifier:@"com.apple.systempreferences"];
@@ -102,7 +112,7 @@ static void disableDetection(NSRunningApplication *app, IOBluetoothDevice *devic
         static dispatch_queue_t queue;
         static dispatch_once_t once;
         dispatch_once(&once, ^{ queue = dispatch_queue_create("local.EarOff.settings", DISPATCH_QUEUE_SERIAL); });
-        dispatch_async(queue, ^{ disableDetection(app, device, name); });
+        dispatch_async(queue, ^{ disableDetection(app, device, identifier); });
     }];
 }
 @end

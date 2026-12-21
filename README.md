@@ -20,7 +20,7 @@ Accessibility gives an app broad control over your Mac’s interface. You can se
 
 ## If the switch stays on
 
-EarOff can miss a connection if it can’t find the AirPods page. This happened with one of the pairs used for testing. It stops trying after about 25 seconds. Quit System Settings and reconnect your AirPods to try again.
+EarOff waits about 25 seconds for the AirPods page and the switch to appear. Quit System Settings and reconnect your AirPods to try again.
 
 If Settings is already open, EarOff may switch away from the page you’re on. If it starts Settings in the background, it leaves it running.
 
