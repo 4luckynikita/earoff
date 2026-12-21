@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>EarOff</string>
+<key>CFBundleIdentifier</key><string>local.EarOff</string>
+<key>CFBundleExecutable</key><string>EarOff</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSUIElement</key><true/>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Detect when AirPods connect to turn off Automatic Ear Detection.</string>
+</dict></plist>
